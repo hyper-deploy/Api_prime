@@ -2,9 +2,9 @@ from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 import tempfile, os, json, time
 import multiprocessing as mp
-import pyzipper  # <--- নতুন লাইব্রেরি
+import pyzipper
 
-app = FastAPI(title="ZIP Password Cracker API")
+app = FastAPI(title="Fast ZIP Password Cracker")
 
 app.add_middleware(
     CORSMiddleware,
@@ -13,58 +13,57 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# JSON লোড করা
 with open("passwords.json") as f:
     PASSWORDS = json.load(f)
 
 print(f"✅ Loaded {len(PASSWORDS)} passwords into RAM")
 
+# ফাইল থেকে একবারে ডাটা রিড করে মেমরিতে রাখার ফাংশন (ফাইল লক এড়াতে)
 def try_password(args):
-    filepath, pwd = args
+    file_bytes, pwd = args
     try:
-        # pyzipper ব্যবহার করে ট্রাই করা হচ্ছে
-        with pyzipper.AESZipFile(filepath) as zf:
+        # BytesIO ব্যবহার করে ফাইল একবারে রিড করা হচ্ছে (সবচেয়ে ফাস্ট)
+        import io
+        with pyzipper.AESZipFile(io.BytesIO(file_bytes)) as zf:
             zf.extractall(pwd=pwd.encode('utf-8'))
             return pwd
     except Exception:
         return None
 
-def crack(filepath):
-    args = [(filepath, p) for p in PASSWORDS]
-    with mp.Pool(mp.cpu_count()) as pool:
-        for result in pool.imap_unordered(try_password, args, chunksize=100):
-            if result:
-                pool.terminate()
-                return result
-    return None
-
 @app.get("/")
 def home():
-    return {"status": "ok", "passwords_loaded": len(PASSWORDS), "message": "API is running"}
+    return {"status": "ok", "passwords_loaded": len(PASSWORDS), "message": "Fast API is running"}
 
 @app.post("/crack")
 async def crack_zip(file: UploadFile = File(...)):
     if not file.filename.endswith(".zip"):
         raise HTTPException(400, "Only .zip files are allowed")
 
-    with tempfile.NamedTemporaryFile(delete=False, suffix=".zip") as tmp:
-        tmp.write(await file.read())
-        path = tmp.name
-
+    # ফাইলটি মেমরিতে রিড করা হচ্ছে
+    file_bytes = await file.read()
+    
     start = time.time()
-    try:
-        password = crack(path)
-        elapsed = round(time.time() - start, 2)
+    
+    # প্রসেসরের কোর সংখ্যা অনুযায়ী পুল তৈরি
+    args = [(file_bytes, p) for p in PASSWORDS]
+    
+    # Multiprocessing ব্যবহার করে দ্রুত চেকিং
+    with mp.Pool(mp.cpu_count()) as pool:
+        # chunksize=500 দিলে প্রসেসর আরও ফাস্ট কাজ করে
+        for result in pool.imap_unordered(try_password, args, chunksize=500):
+            if result:
+                pool.terminate()
+                elapsed = round(time.time() - start, 2)
+                return {
+                    "success": True,
+                    "password": result,
+                    "time_taken": f"{elapsed}s",
+                }
 
-        if password:
-            return {
-                "success": True,
-                "password": password,
-                "time_taken": f"{elapsed}s",
-            }
-        return {
-            "success": False,
-            "message": "Password not found in 0000-9999",
-            "time_taken": f"{elapsed}s",
-        }
-    finally:
-        os.unlink(path)
+    elapsed = round(time.time() - start, 2)
+    return {
+        "success": False,
+        "message": "Password not found",
+        "time_taken": f"{elapsed}s",
+    }
