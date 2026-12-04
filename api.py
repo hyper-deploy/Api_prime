@@ -1,5 +1,6 @@
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 import os, json, time, io, asyncio, pyzipper
 
 app = FastAPI(title="ZIP Cracker API")
@@ -11,11 +12,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# =========================================================
-# ⭐ ১. প্রথমে পাসওয়ার্ড লোড করা (সবার আগে)
-# =========================================================
+# ১. পাসওয়ার্ড লোড
 PASSWORDS = set()
-
 for file in ["3digit_codes.json", "passwords.json"]:
     if os.path.exists(file):
         try:
@@ -29,21 +27,26 @@ for file in ["3digit_codes.json", "passwords.json"]:
                             PASSWORDS.update([str(p) for p in data[k]])
         except:
             pass
-
 PASSWORDS = list(PASSWORDS)
-print(f"✅ Loaded {len(PASSWORDS)} passwords")
 
-# =========================================================
-# ⭐ ২. এরপর API রুট ডিফাইন করা
-# =========================================================
-@app.api_route("/", methods=["GET", "HEAD"])
+# ২. রুট চেক (GET এবং HEAD আলাদা করা হয়েছে)
+@app.get("/")
 def home():
     return {"status": "ok", "passwords_loaded": len(PASSWORDS)}
 
-@app.api_route("/health", methods=["GET", "HEAD"])
+@app.head("/")
+def home_head():
+    return Response(status_code=200)  # HEAD এর জন্য খালি 200 OK
+
+@app.get("/health")
 def health():
     return {"status": "healthy"}
 
+@app.head("/health")
+def health_head():
+    return Response(status_code=200)
+
+# ৩. পাসওয়ার্ড চেকিং
 def check_pwd(file_bytes, pwds):
     try:
         with pyzipper.AESZipFile(io.BytesIO(file_bytes)) as zf:
