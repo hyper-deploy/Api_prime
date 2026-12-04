@@ -1,9 +1,9 @@
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-import zipfile, tempfile, os, json, time
+import tempfile, os, json, time
 import multiprocessing as mp
+import pyzipper  # <--- নতুন লাইব্রেরি
 
-# FastAPI অ্যাপ তৈরি
 app = FastAPI(title="ZIP Password Cracker API")
 
 app.add_middleware(
@@ -13,23 +13,21 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# JSON ডেটাবেস লোড করা (একবারই লোড হবে)
 with open("passwords.json") as f:
     PASSWORDS = json.load(f)
 
 print(f"✅ Loaded {len(PASSWORDS)} passwords into RAM")
 
-# পাসওয়ার্ড ট্রাই করার ফাংশন
 def try_password(args):
     filepath, pwd = args
     try:
-        with zipfile.ZipFile(filepath) as zf:
-            zf.extractall(pwd=pwd.encode())
+        # pyzipper ব্যবহার করে ট্রাই করা হচ্ছে
+        with pyzipper.AESZipFile(filepath) as zf:
+            zf.extractall(pwd=pwd.encode('utf-8'))
             return pwd
     except Exception:
         return None
 
-# ক্র্যাকিং লজিক
 def crack(filepath):
     args = [(filepath, p) for p in PASSWORDS]
     with mp.Pool(mp.cpu_count()) as pool:
@@ -48,7 +46,6 @@ async def crack_zip(file: UploadFile = File(...)):
     if not file.filename.endswith(".zip"):
         raise HTTPException(400, "Only .zip files are allowed")
 
-    # টেম্পোরারি ফাইলে সেভ করা
     with tempfile.NamedTemporaryFile(delete=False, suffix=".zip") as tmp:
         tmp.write(await file.read())
         path = tmp.name
@@ -70,4 +67,4 @@ async def crack_zip(file: UploadFile = File(...)):
             "time_taken": f"{elapsed}s",
         }
     finally:
-        os.unlink(path) # কাজ শেষে ফাইল ডিলিট করে দেবে
+        os.unlink(path)
