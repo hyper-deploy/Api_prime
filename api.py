@@ -2,7 +2,7 @@ from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 import os, json, time, io, asyncio, pyzipper
 
-app = FastAPI(title="ZIP Cracker API")
+app = FastAPI()
 
 app.add_middleware(
     CORSMiddleware,
@@ -11,6 +11,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# পাসওয়ার্ড লোড
 PASSWORDS = set()
 for file in ["3digit_codes.json", "passwords.json"]:
     if os.path.exists(file):
@@ -27,15 +28,16 @@ for file in ["3digit_codes.json", "passwords.json"]:
             pass
 PASSWORDS = list(PASSWORDS)
 
-# ⭐ শুধুমাত্র GET মেথড (HEAD নেই, তাই ক্র্যাশ করবে না)
+# ⭐ শুধুমাত্র GET মেথড (HEAD নেই)
 @app.get("/")
 def home():
-    return {"status": "ok", "passwords_loaded": len(PASSWORDS)}
+    return {"status": "ok", "loaded": len(PASSWORDS)}
 
 @app.get("/health")
 def health():
     return {"status": "healthy"}
 
+# পাসওয়ার্ড চেকিং
 def check_pwd(file_bytes, pwds):
     try:
         with pyzipper.AESZipFile(io.BytesIO(file_bytes)) as zf:
@@ -56,11 +58,10 @@ async def crack(file: UploadFile = File(...)):
     
     file_bytes = await file.read()
     start = time.time()
-    
     loop = asyncio.get_running_loop()
     found = await loop.run_in_executor(None, check_pwd, file_bytes, PASSWORDS)
-    
     elapsed = round(time.time() - start, 2)
+    
     if found:
         return {"success": True, "password": found, "time_taken": f"{elapsed}s"}
     return {"success": False, "message": "Password not found", "time_taken": f"{elapsed}s"}
