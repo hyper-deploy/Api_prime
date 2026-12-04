@@ -1,10 +1,11 @@
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 import os, json, time, io
-import multiprocessing as mp
+import asyncio
 import pyzipper
 
-app = FastAPI(title="Stable ZIP Password Cracker")
+# allow_head=True দিলে UptimeRobot এর HEAD রিকোয়েস্টে আর 405 Error আসবে না
+app = FastAPI(title="Stable ZIP Password Cracker", allow_head=True)
 
 app.add_middleware(
     CORSMiddleware,
@@ -13,7 +14,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ১. হেলথ চেক (Render ও UptimeRobot এর জন্য)
+# ১. হেলথ চেক (UptimeRobot এর জন্য)
 @app.get("/")
 def home():
     return {"status": "ok", "message": "API is running perfectly"}
@@ -25,21 +26,26 @@ def health():
 # ২. পাসওয়ার্ড লোড (সার্ভার চালু হওয়ার পর একবারই হবে)
 PASSWORDS = []
 try:
-    with open("passwords.json") as f:
+    with open("passwords.json", "r", encoding="utf-8") as f:
         PASSWORDS = json.load(f)
     print(f"✅ Loaded {len(PASSWORDS)} passwords")
 except Exception as e:
     print(f"❌ Error loading passwords: {e}")
 
-# ৩. পাসওয়ার্ড চেকিং ফাংশন (Hugging Face / Render Friendly)
-def try_password(args):
-    file_bytes, pwd = args
+# ৩. পাসওয়ার্ড চেকিং ফাংশন (সিঙ্ক্রোনাস, তবে আলাদা থ্রেডে চলবে)
+def check_passwords(file_bytes, passwords_to_try):
     try:
+        # জিপ ফাইলটি একবারই ওপেন হবে, বারবার নয়
         with pyzipper.AESZipFile(io.BytesIO(file_bytes)) as zf:
-            zf.extractall(pwd=pwd.encode('utf-8'))
-            return pwd
+            for pwd in passwords_to_try:
+                try:
+                    zf.extractall(pwd=pwd.encode('utf-8'))
+                    return pwd
+                except Exception:
+                    continue
     except Exception:
         return None
+    return None
 
 # ৪. ক্র্যাক এন্ডপয়েন্ট
 @app.post("/crack")
@@ -53,25 +59,27 @@ async def crack_zip(file: UploadFile = File(...)):
     file_bytes = await file.read()
     start_time = time.time()
     
-    # ১০ হাজার পাসওয়ার্ড
-    passwords_to_try = [f"{i:04d}" for i in range(10000)]
-    args = [(file_bytes, p) for p in passwords_to_try]
+    # আপনার passwords.json থেকে প্রথম ১০,০০০ পাসওয়ার্ড নেওয়া হচ্ছে
+    # যদি আপনার ফাইলে ১০,০০০ এর কম থাকে, তবে যতগুলো আছে ততগুলোই নিবে
+    passwords_to_try = PASSWORDS[:10000]
     
-    # মাল্টিপ্রসেসিং (Render এর ১ কোরেও ফাস্ট কাজ করে)
-    with mp.Pool(processes=2) as pool: 
-        for result in pool.imap_unordered(try_password, args, chunksize=100):
-            if result:
-                pool.terminate()
-                elapsed = round(time.time() - start_time, 2)
-                return {
-                    "success": True,
-                    "password": result,
-                    "time_taken": f"{elapsed}s",
-                }
+    # সার্ভার লক না করার জন্য থ্রেড পুলে কাজটি পাঠানো হচ্ছে
+    loop = asyncio.get_running_loop()
+    found_password = await loop.run_in_executor(
+        None, check_passwords, file_bytes, passwords_to_try
+    )
 
     elapsed = round(time.time() - start_time, 2)
-    return {
-        "success": False,
-        "message": "Password not found in 0000-9999",
-        "time_taken": f"{elapsed}s",
-    }
+    
+    if found_password:
+        return {
+            "success": True,
+            "password": found_password,
+            "time_taken": f"{elapsed}s",
+        }
+    else:
+        return {
+            "success": False,
+            "message": f"Password not found in the first {len(passwords_to_try)} passwords.",
+            "time_taken": f"{elapsed}s",
+        }
