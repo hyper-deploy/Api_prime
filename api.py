@@ -4,7 +4,7 @@ import os, json, time, io
 import multiprocessing as mp
 import pyzipper
 
-app = FastAPI(title="ZIP Password Cracker API")
+app = FastAPI(title="Stable ZIP Password Cracker")
 
 app.add_middleware(
     CORSMiddleware,
@@ -13,11 +13,25 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-with open("passwords.json") as f:
-    PASSWORDS = json.load(f)
+# ১. হেলথ চেক (Render ও UptimeRobot এর জন্য)
+@app.get("/")
+def home():
+    return {"status": "ok", "message": "API is running perfectly"}
 
-print(f"✅ Loaded {len(PASSWORDS)} passwords into RAM")
+@app.get("/health")
+def health():
+    return {"status": "healthy"}
 
+# ২. পাসওয়ার্ড লোড (সার্ভার চালু হওয়ার পর একবারই হবে)
+PASSWORDS = []
+try:
+    with open("passwords.json") as f:
+        PASSWORDS = json.load(f)
+    print(f"✅ Loaded {len(PASSWORDS)} passwords")
+except Exception as e:
+    print(f"❌ Error loading passwords: {e}")
+
+# ৩. পাসওয়ার্ড চেকিং ফাংশন (Hugging Face / Render Friendly)
 def try_password(args):
     file_bytes, pwd = args
     try:
@@ -27,25 +41,25 @@ def try_password(args):
     except Exception:
         return None
 
-@app.get("/")
-def home():
-    return {"status": "ok", "passwords_loaded": len(PASSWORDS)}
-
+# ৪. ক্র্যাক এন্ডপয়েন্ট
 @app.post("/crack")
 async def crack_zip(file: UploadFile = File(...)):
     if not file.filename.endswith(".zip"):
         raise HTTPException(400, "Only .zip files are allowed")
 
-    # ফাইলটি রিড করা হচ্ছে
+    if not PASSWORDS:
+        raise HTTPException(500, "Passwords database not loaded properly.")
+
     file_bytes = await file.read()
     start_time = time.time()
     
+    # ১০ হাজার পাসওয়ার্ড
     passwords_to_try = [f"{i:04d}" for i in range(10000)]
     args = [(file_bytes, p) for p in passwords_to_try]
     
-    # multiprocessing ব্যবহার (ফ্রি টায়ারে সবচেয়ে স্ট্যাবল)
+    # মাল্টিপ্রসেসিং (Render এর ১ কোরেও ফাস্ট কাজ করে)
     with mp.Pool(processes=2) as pool: 
-        for result in pool.imap_unordered(try_password, args, chunksize=50):
+        for result in pool.imap_unordered(try_password, args, chunksize=100):
             if result:
                 pool.terminate()
                 elapsed = round(time.time() - start_time, 2)
