@@ -28,16 +28,28 @@ for file in ["3digit_codes.json", "passwords.json"]:
             pass
 PASSWORDS = list(PASSWORDS)
 
-# ⭐ শুধুমাত্র GET মেথড (HEAD নেই)
+# =========================================================
+# ⭐ এখানে HEAD মেথড যোগ করা হলো (UptimeRobot এর ফ্রি প্ল্যানের জন্য)
+# =========================================================
 @app.get("/")
 def home():
     return {"status": "ok", "loaded": len(PASSWORDS)}
+
+@app.head("/")
+def home_head():
+    return {"status": "ok"}
 
 @app.get("/health")
 def health():
     return {"status": "healthy"}
 
-# পাসওয়ার্ড চেকিং
+@app.head("/health")
+def health_head():
+    return {"status": "healthy"}
+
+# =========================================================
+# পাসওয়ার্ড চেকিং লজিক
+# =========================================================
 def check_pwd(file_bytes, pwds):
     try:
         with pyzipper.AESZipFile(io.BytesIO(file_bytes)) as zf:
@@ -58,10 +70,11 @@ async def crack(file: UploadFile = File(...)):
     
     file_bytes = await file.read()
     start = time.time()
+    
     loop = asyncio.get_running_loop()
     found = await loop.run_in_executor(None, check_pwd, file_bytes, PASSWORDS)
-    elapsed = round(time.time() - start, 2)
     
+    elapsed = round(time.time() - start, 2)
     if found:
         return {"success": True, "password": found, "time_taken": f"{elapsed}s"}
     return {"success": False, "message": "Password not found", "time_taken": f"{elapsed}s"}
