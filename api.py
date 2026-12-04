@@ -1,10 +1,10 @@
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 import os, json, time, io
-from concurrent.futures import ThreadPoolExecutor
+import multiprocessing as mp
 import pyzipper
 
-app = FastAPI(title="Fast ZIP Password Cracker")
+app = FastAPI(title="ZIP Password Cracker API")
 
 app.add_middleware(
     CORSMiddleware,
@@ -36,18 +36,18 @@ async def crack_zip(file: UploadFile = File(...)):
     if not file.filename.endswith(".zip"):
         raise HTTPException(400, "Only .zip files are allowed")
 
+    # ফাইলটি রিড করা হচ্ছে
     file_bytes = await file.read()
     start_time = time.time()
     
-    # ১০,০০০ পাসওয়ার্ডের লিস্ট
     passwords_to_try = [f"{i:04d}" for i in range(10000)]
     args = [(file_bytes, p) for p in passwords_to_try]
     
-    # ThreadPoolExecutor ব্যবহার করে ফাস্ট চেকিং (ফ্রি টায়ারের জন্যও ভালো)
-    with ThreadPoolExecutor(max_workers=20) as executor:
-        for result in executor.map(try_password, args):
+    # multiprocessing ব্যবহার (ফ্রি টায়ারে সবচেয়ে স্ট্যাবল)
+    with mp.Pool(processes=2) as pool: 
+        for result in pool.imap_unordered(try_password, args, chunksize=50):
             if result:
-                executor.shutdown(wait=False, cancel_futures=True)
+                pool.terminate()
                 elapsed = round(time.time() - start_time, 2)
                 return {
                     "success": True,
