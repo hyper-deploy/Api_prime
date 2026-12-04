@@ -11,15 +11,9 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-@app.api_route("/", methods=["GET", "HEAD"])
-def home():
-    return {"status": "ok", "passwords_loaded": len(PASSWORDS)}
-
-@app.api_route("/health", methods=["GET", "HEAD"])
-def health():
-    return {"status": "healthy"}
-
-# পাসওয়ার্ড লোডিং
+# =========================================================
+# ⭐ ১. প্রথমে পাসওয়ার্ড লোড করা (সবার আগে)
+# =========================================================
 PASSWORDS = set()
 
 for file in ["3digit_codes.json", "passwords.json"]:
@@ -37,6 +31,18 @@ for file in ["3digit_codes.json", "passwords.json"]:
             pass
 
 PASSWORDS = list(PASSWORDS)
+print(f"✅ Loaded {len(PASSWORDS)} passwords")
+
+# =========================================================
+# ⭐ ২. এরপর API রুট ডিফাইন করা
+# =========================================================
+@app.api_route("/", methods=["GET", "HEAD"])
+def home():
+    return {"status": "ok", "passwords_loaded": len(PASSWORDS)}
+
+@app.api_route("/health", methods=["GET", "HEAD"])
+def health():
+    return {"status": "healthy"}
 
 def check_pwd(file_bytes, pwds):
     try:
@@ -59,7 +65,6 @@ async def crack(file: UploadFile = File(...)):
     file_bytes = await file.read()
     start = time.time()
     
-    # ৩ এবং ৪ ডিজিট (মোট ১১০০০+) সব চেক করবে
     loop = asyncio.get_running_loop()
     found = await loop.run_in_executor(None, check_pwd, file_bytes, PASSWORDS)
     
